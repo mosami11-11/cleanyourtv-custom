@@ -2620,6 +2620,12 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         final BroadcastReceiver scanReceiver = new BroadcastReceiver() {
             @Override public void onReceive(Context context, Intent intent) {
                 if (wm != null && popup.isShowing()) {
+                    if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        list.removeAllViews();
+                        addWifiMessage(list, "Allow location to scan for Wi-Fi");
+                        return;
+                    }
                     try { renderWifiNetworks(list, popup, cur, wm.getScanResults()); }
                     catch (Exception ignored) {}
                 }
