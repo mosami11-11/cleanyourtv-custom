@@ -90,6 +90,7 @@
     <plurals name="library_app_count">
         <item quantity="one">אפליקציה אחת</item>
         <item quantity="two">שתי אפליקציות</item>
+        <item quantity="many">%1$d אפליקציות</item>
         <item quantity="other">%1$d אפליקציות</item>
     </plurals>
     <string name="greeting_with_name">%1$s, %2$s</string>

@@ -10,9 +10,17 @@ android {
         // Opt-in identity for firmware with a package-name HOME allowlist; see docs/devices/xiaomi-mitv-aetp0-dofus.md.
         applicationId providers.gradleProperty('launcherApplicationId').getOrElse('com.gathin.tvhome')
         minSdk 26
-        targetSdk 34
-        versionCode 8
-        versionName '2.7'
+        // This TV launcher needs the legacy Wi-Fi picker APIs to list and connect to saved
+        // networks from its own popup. Android 10+ retains these APIs for apps targeting 28
+        // or lower when the user grants location access.
+        targetSdk 28
+        versionCode 11
+        versionName '2.10'
+    }
+
+    lint {
+        // This is a private sideload; Play Store target-SDK policy does not apply.
+        disable 'ExpiredTargetSdkVersion'
     }
 
     buildTypes {

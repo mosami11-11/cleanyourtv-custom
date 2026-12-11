@@ -133,6 +133,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     private AppAdapter adapter;
     private RecyclerView grid;
     private FrameLayout root;
+    private FrameLayout mediaSlot;
     private WallpaperPlayer wallpaperPlayer;
     private GlassView glass;
     private View ambient;
@@ -387,6 +388,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         coocaaSources = cfg.coocaaSources;
 
         root = findViewById(R.id.root);
+        mediaSlot = findViewById(R.id.mediaSlot);
         root.setBackgroundColor(cfg.backgroundColor);
         // root fills the window with an opaque colour (Config keeps background_color opaque), so the window's own
         // black under it is a second full-screen fill on every frame for nothing. The starting window still uses
@@ -594,10 +596,6 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         View btnSettings = findViewById(R.id.btnSettings);
         btnInputs.setOnClickListener(v -> showInputs());
         btnWifi.setOnClickListener(v -> openNetworkPill());
-        btnWifi.setOnLongClickListener(v -> {
-            open(systemIntent(Settings.ACTION_WIFI_SETTINGS));
-            return true;
-        });
         launcherSettingsButton = cfg.launcherSettingsButton;
         if (launcherSettingsButton) {
             ((TextView) btnSettings).setText(R.string.launcher_settings);
@@ -812,8 +810,8 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     protected void onResume() {
         super.onResume();
-        if (npCard == null && root != null) npCard = new NowPlayingCard(this, root);
-        if (npCard != null) npCard.refresh();
+        if (npCard == null && mediaSlot != null) npCard = new NowPlayingCard(this, mediaSlot);
+        if (npCard != null) npCard.start();
         // A festival that started or ended while Home was in the background: rebuild with or without it.
         if (festive != festival.active(LocalDate.now())) {
             recreate();
@@ -1033,6 +1031,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         ambient.animate().cancel();
         heroArt.animate().cancel();
         handler.removeCallbacks(minuteTick);
+        if (npCard != null) npCard.stop();
         stopStats();
         if (diya != null) diya.stop();
         cancelPendingFocusScroll();
@@ -2536,7 +2535,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         return 0xFF000000 | (r << 16) | (g << 8) | b;
     }
 
-    /** The network pill opens the VPN app when one is configured and installed, otherwise Wi-Fi settings. */
+    /** Connect from the launcher's own Wi-Fi list using Android's legacy compatibility APIs. */
     @SuppressWarnings("deprecation")
     private void connectWifi(String ssid, String pass, boolean open) {
         try {
@@ -2544,22 +2543,36 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             if (wm == null) return;
             if (!wm.isWifiEnabled()) wm.setWifiEnabled(true);
             if (pass == null) {
-                java.util.List<android.net.wifi.WifiConfiguration> l = wm.getConfiguredNetworks();
+                if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
+                    java.util.List<android.net.wifi.WifiConfiguration> l = wm.getConfiguredNetworks();
                 if (l != null) for (android.net.wifi.WifiConfiguration c : l) {
                     if (c.SSID != null && c.SSID.equals("\"" + ssid + "\"")) {
                         wm.disconnect(); wm.enableNetwork(c.networkId, true); wm.reconnect();
                         Toast.makeText(this, "Connecting: " + ssid, Toast.LENGTH_SHORT).show(); return;
                     }
                 }
+                }
                 if (!open) { showPassBox(ssid); return; }
             }
             android.net.wifi.WifiConfiguration cf = new android.net.wifi.WifiConfiguration();
             cf.SSID = "\"" + ssid + "\"";
-            if (open) cf.allowedKeyManagement.set(0); else cf.preSharedKey = "\"" + pass + "\"";
+            if (open) {
+                cf.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.NONE);
+            } else {
+                cf.allowedKeyManagement.set(android.net.wifi.WifiConfiguration.KeyMgmt.WPA_PSK);
+                cf.preSharedKey = "\"" + pass + "\"";
+            }
             int id = wm.addNetwork(cf);
-            if (id != -1) { wm.disconnect(); wm.enableNetwork(id, true); wm.reconnect(); return; }
-            open(systemIntent(Settings.ACTION_WIFI_SETTINGS));
-        } catch (Exception e) { open(systemIntent(Settings.ACTION_WIFI_SETTINGS)); }
+            if (id != -1 && wm.enableNetwork(id, true)) {
+                wm.disconnect();
+                wm.reconnect();
+                Toast.makeText(this, "Connecting: " + ssid, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            Toast.makeText(this, "Couldn't connect to " + ssid, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't connect to " + ssid, Toast.LENGTH_LONG).show();
+        }
     }
     private void showPassBox(String ssid) {
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
@@ -2572,9 +2585,10 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         addInputRow(rows, popup, R.drawable.ic_wifi, "Connect Now", -1, () -> {
             String pw = inp.getText().toString().trim(); if (!pw.isEmpty()) connectWifi(ssid, pw, false);
         });
-        panel.measure(0, 0); popup.setWidth((int) (270 * density)); popup.setSoftInputMode(16);
+        panel.measure(0, 0); popup.setWidth((int) (270 * density)); popup.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         dropIn(popup, panel, btnWifi, Gravity.END); inp.requestFocus();
     }
+
     @SuppressWarnings("deprecation")
     private void openNetworkPill() {
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
@@ -2583,39 +2597,119 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         CharSequence n = wifiIconOnly ? btnWifi.getContentDescription() : btnWifi.getText();
         String cur = TextUtils.isEmpty(n) ? getString(R.string.quick_network) : n.toString();
         addInputRow(rows, popup, R.drawable.ic_wifi, cur, TvInputManager.INPUT_STATE_CONNECTED, () -> root.postDelayed(this::openNetworkPill, 250));
-        try {
-            android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
-            if (wm != null) {
-                wm.startScan(); java.util.List<android.net.wifi.ScanResult> rs = wm.getScanResults();
-                if (rs != null) {
-                    java.util.Collections.sort(rs, (a, b) -> Integer.compare(b.level, a.level));
-                    java.util.Set<String> seen = new java.util.HashSet<>(); seen.add(cur);
-                    LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
-                    int c = 0; int rowH = 0;
-                    for (android.net.wifi.ScanResult sr : rs) {
-                        if (sr.SSID == null || sr.SSID.isEmpty() || seen.contains(sr.SSID)) continue;
-                        seen.add(sr.SSID); final String s = sr.SSID;
-                        final boolean op = sr.capabilities == null || !sr.capabilities.contains("WPA");
-                        int b = android.net.wifi.WifiManager.calculateSignalLevel(sr.level, 4);
-                        String sg = b >= 3 ? " [++++]" : (b == 2 ? " [+++-]" : " [++--]");
-                        addInputRow(list, popup, R.drawable.ic_wifi, s + sg, -1, () -> connectWifi(s, null, op));
-                        if (rowH == 0) { View r0 = list.getChildAt(0); r0.measure(0, 0); rowH = r0.getMeasuredHeight(); }
-                        if (++c >= 15) break;
+        addSeparator(rows);
+        TextView heading = new TextView(this);
+        heading.setText("Available networks");
+        heading.setTextColor(0x99FFFFFF);
+        heading.setTextSize(11);
+        heading.setLetterSpacing(0.08f);
+        int side = (int) (12 * density);
+        heading.setPadding(side, (int) (4 * density), side, (int) (6 * density));
+        rows.addView(heading, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(list);
+        rows.addView(scroll, new LinearLayout.LayoutParams(-1, (int) (132 * density)));
+
+        android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager)
+                getApplicationContext().getSystemService(WIFI_SERVICE);
+        final boolean[] receiverRegistered = {false};
+        final BroadcastReceiver scanReceiver = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                if (wm != null && popup.isShowing()) {
+                    if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                            != PackageManager.PERMISSION_GRANTED) {
+                        list.removeAllViews();
+                        addWifiMessage(list, "Allow location to scan for Wi-Fi");
+                        return;
                     }
-                    if (c > 0) {
-                        addSeparator(rows); android.widget.ScrollView sv = new android.widget.ScrollView(this);
-                        sv.setVerticalScrollBarEnabled(false); sv.addView(list);
-                        int h = rowH > 0 ? rowH * Math.min(c, 3) : (int)(132 * density);
-                        rows.addView(sv, new LinearLayout.LayoutParams(-1, h));
-                    }
+                    try { renderWifiNetworks(list, popup, cur, wm.getScanResults()); }
+                    catch (Exception ignored) {}
                 }
             }
-        } catch (Exception ignored) {}
+        };
+        popup.setOnDismissListener(() -> {
+            if (receiverRegistered[0]) {
+                try { unregisterReceiver(scanReceiver); } catch (IllegalArgumentException ignored) {}
+                receiverRegistered[0] = false;
+            }
+            if (openPopup == popup) openPopup = null;
+        });
+        try {
+            if (wm != null && checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)
+                    == PackageManager.PERMISSION_GRANTED) {
+                registerReceiver(scanReceiver, new IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION));
+                receiverRegistered[0] = true;
+                wm.startScan();
+                renderWifiNetworks(list, popup, cur, wm.getScanResults());
+            } else {
+                addWifiMessage(list, "Allow location to scan for Wi-Fi");
+            }
+        } catch (Exception ignored) {
+            addWifiMessage(list, "Wi-Fi scan is unavailable");
+        }
+
         addSeparator(rows);
-        addInputRow(rows, popup, R.drawable.ic_settings, "Network Settings", -1, () -> open(systemIntent(Settings.ACTION_WIFI_SETTINGS)));
+        addInputRow(rows, popup, R.drawable.ic_wifi, "Scan again", -1, () -> {
+            try { if (wm != null) wm.startScan(); } catch (Exception ignored) {}
+            root.postDelayed(this::openNetworkPill, 1800);
+        });
         panel.measure(0, 0); popup.setWidth(Math.max((int)(270*density), Math.min(panel.getMeasuredWidth(), (int)(360*density))));
         dropIn(popup, panel, btnWifi, getResources().getBoolean(R.bool.rtl_menu_bar) ? Gravity.START : Gravity.END);
         rows.getChildAt(0).requestFocus();
+    }
+
+    private void renderWifiNetworks(LinearLayout rows, PopupWindow popup, String current,
+                                    java.util.List<android.net.wifi.ScanResult> results) {
+        rows.removeAllViews();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        seen.add(current.replace("\"", "").trim());
+        java.util.List<android.net.wifi.ScanResult> sorted = results == null
+                ? new java.util.ArrayList<>() : new java.util.ArrayList<>(results);
+        java.util.Collections.sort(sorted, (a, b) -> Integer.compare(b.level, a.level));
+        int count = 0;
+        for (android.net.wifi.ScanResult result : sorted) {
+            if (result.SSID == null || result.SSID.trim().isEmpty() || !seen.add(result.SSID)) continue;
+            String caps = result.capabilities == null ? "" : result.capabilities.toUpperCase(Locale.ROOT);
+            boolean enterprise = caps.contains("EAP");
+            boolean secure = enterprise || caps.contains("WEP") || caps.contains("PSK") || caps.contains("SAE");
+            String ssid = result.SSID;
+            int level = result.level;
+            if (enterprise) {
+                addWifiNetworkRow(rows, popup, ssid, true, level,
+                        () -> Toast.makeText(this, "Enterprise Wi-Fi needs TV network setup", Toast.LENGTH_LONG).show());
+            } else {
+                addWifiNetworkRow(rows, popup, ssid, secure, level, () -> connectWifi(ssid, null, !secure));
+            }
+            if (++count >= 15) break;
+        }
+        if (count == 0) addWifiMessage(rows, "No nearby networks found");
+    }
+
+    private void addWifiNetworkRow(LinearLayout rows, PopupWindow popup, String ssid,
+                                   boolean secure, int rssi, Runnable action) {
+        View row = getLayoutInflater().inflate(R.layout.item_input, rows, false);
+        ((ImageView) row.findViewById(R.id.icon)).setImageResource(secure ? R.drawable.ic_lock : R.drawable.ic_wifi);
+        ((TextView) row.findViewById(R.id.title)).setText(ssid);
+        row.findViewById(R.id.dot).setVisibility(View.GONE);
+        TextView status = row.findViewById(R.id.status);
+        status.setVisibility(View.VISIBLE);
+        status.setText(rssi >= -55 ? "Strong" : rssi >= -68 ? "Good" : "Weak");
+        row.setOnClickListener(v -> { popup.dismiss(); action.run(); });
+        rows.addView(row);
+    }
+
+    private void addWifiMessage(LinearLayout rows, String message) {
+        TextView text = new TextView(this);
+        text.setText(message);
+        text.setTextColor(0xAAFFFFFF);
+        text.setTextSize(13);
+        int side = (int) (12 * density);
+        text.setPadding(side, (int) (8 * density), side, (int) (8 * density));
+        rows.addView(text, new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
 

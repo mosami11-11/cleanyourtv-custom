@@ -346,6 +346,16 @@
             </LinearLayout>
         </RelativeLayout>
 
+        <!-- Local media card gets its own row so it never covers the app tiles. -->
+        <FrameLayout
+            android:id="@+id/mediaSlot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:visibility="gone" />
+
         <!-- The wrapper clips at the grid's edge; the grid itself must not clip so scaled tiles can overflow their cells. -->
         <FrameLayout
             android:layout_width="match_parent"

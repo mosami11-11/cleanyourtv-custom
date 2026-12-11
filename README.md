@@ -17,7 +17,16 @@ An enhanced, custom-built edition of **CleanYourTV** for Android TV / Google TV.
 
 ---
 
-## ✨ What's New in This Custom Edition
+## ✨ What's New in v2.10
+
+- **Quick Wi-Fi switching:** open the network pill to see nearby networks in the launcher. Previously saved networks reconnect without asking for their password; new secured networks show a password prompt.
+- **Local Now Playing card:** control media playing on the TV from Home, with artwork, title, artist, progress, and playback buttons. It hides when there is no active local playback session.
+- **App management:** hold OK on an app tile to move it or remove it from Home, and open the app library to add apps back.
+- **Update install:** package `com.gathin.tvhome`, version 2.10 (version code 11). The build uses this portable setup's Android debug signing key, so installing over an existing copy requires the same key.
+
+Download the ready-to-install APK: [`release/launcher-custom.apk`](release/launcher-custom.apk).
+
+### Included setup
 
 | Custom Feature | Technical & Visual Details |
 | :--- | :--- |
@@ -56,3 +65,7 @@ powershell -ExecutionPolicy Bypass -File tools\theme.ps1 -TvHost <TV_IP> themes\
 * `launcher/app/src/main/java/com/gathin/tvhome/MediaNoteService.java` — `NotificationListenerService` bridge for reading active media sessions.
 * `launcher/app/src/main/java/com/gathin/tvhome/MainActivity.java` — Custom `openNetworkPill()` 3-row scrollable Wi-Fi scanner, `connectWifi()`, `showPassBox()`, and `NowPlayingCard` lifecycle binding.
 * `Auto_Install_Any_TV.bat` & `release/launcher-custom.apk` — Turnkey deployment script and compiled binary.
+
+## 🧰 Project Resources
+
+For repository instructions and contribution guidance, see [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
