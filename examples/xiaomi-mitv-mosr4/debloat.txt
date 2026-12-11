@@ -93,4 +93,3 @@ com.mitv.ABUpdateStatus
 # Trade-off: setupwraith is the first-run setup wizard. Everyday use is unaffected, but re-enable it
 # before a factory reset - tools/restore.sh does that for you while this line is in the list.
 com.google.android.tungsten.setupwraith   # setup wizard; blocks a third-party launcher from Home
-
